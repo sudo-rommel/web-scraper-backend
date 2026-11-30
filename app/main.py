@@ -1,12 +1,18 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.scraper.workflow import start_scheduler
+
+from app.api.alert_routes import alert_router
+from app.api.auth_routes import auth_router
 from app.api.endpoints import router as api_router
+from app.db.init_db import init_db
+from app.scraper.workflow import start_scheduler, sync_vendor_schedules
 
 app = FastAPI(
     title="web-scraper-cirion API",
-    description="Backend para el Web Scraper de componentes IT de Cirion Technologies",
-    version="1.0.0"
+    description="Backend para el Web Scraper de componentes IT de Cirion Technologies (Sprint 1, Sprint 5 y RBAC)",
+    version="2.0.0",
 )
 
 app.add_middleware(
@@ -17,18 +23,26 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Conectando las rutas creadas
-app.include_router(api_router, prefix="/api")
+# Conectando los routers modulares
+app.include_router(auth_router, prefix="/api", tags=["Seguridad y Roles (RBAC)"])
+app.include_router(api_router, prefix="/api", tags=["Sprint 1 - Motor de Scraping y Catálogo"])
+app.include_router(alert_router, prefix="/api")
+
 
 @app.on_event("startup")
 async def startup_event():
+    if os.getenv("TESTING", "0") != "1":
+        await init_db()
     start_scheduler()
-    print("\n" + "="*50)
-    print("SERVIDOR WEB SCRAPER INICIADO")
-    print("="*50)
+    if os.getenv("TESTING", "0") != "1":
+        await sync_vendor_schedules()
+    print("\n" + "=" * 55)
+    print("SERVIDOR WEB SCRAPER CIRION v2.0 INICIADO")
+    print("=" * 55)
     print("API Principal: http://127.0.0.1:8000")
     print("Documentacion Swagger: http://127.0.0.1:8000/docs")
-    print("="*50 + "\n")
+    print("=" * 55 + "\n")
+
 
 @app.get("/")
 async def root():
