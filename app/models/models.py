@@ -25,6 +25,8 @@ class ExchangeRate(Base):
     rate_to_usd = Column(Numeric(18, 6), nullable=False)
     rate_date = Column(DateTime(timezone=True), nullable=False)
     source = Column(String(100))
+    
+    currency = relationship("Currency", lazy="joined")
 
 class ProductCategory(Base):
     __tablename__ = 'product_categories'
@@ -95,3 +97,50 @@ class ScrapingLog(Base):
     scraping_ms = Column(Integer)
     error_message = Column(Text)
     raw_data = Column(JSONB)
+
+class QuoteProject(Base):
+    __tablename__ = 'quote_projects'
+    project_id = Column(Integer, primary_key=True, index=True)
+    project_name = Column(String(255), nullable=False)
+    client_name = Column(String(255), default="Cirion Technologies / Interno")
+    status = Column(String(50), default="DRAFT", nullable=False)  # DRAFT, APPROVED, SENT, ARCHIVED
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    items = relationship("QuoteProjectItem", back_populates="project", cascade="all, delete-orphan", lazy="selectin")
+
+class QuoteProjectItem(Base):
+    __tablename__ = 'quote_project_items'
+    item_id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey('quote_projects.project_id', ondelete='CASCADE'), nullable=False)
+    product_id = Column(Integer, ForeignKey('products.product_id'), nullable=True)
+    log_id = Column(BigInteger, ForeignKey('scraping_logs.log_id'), nullable=True)
+    product_name = Column(String(255), nullable=False)
+    offer_title = Column(Text, nullable=True)
+    vendor_name = Column(String(100), nullable=True)
+    product_url = Column(String(2048), nullable=True)
+    image_url = Column(String(2048), nullable=True)
+    quantity = Column(Integer, default=1, nullable=False)
+    unit_cost_usd = Column(Numeric(18, 4), default=0.0, nullable=False)
+    shipping_usd = Column(Numeric(18, 4), default=0.0, nullable=False)
+    margin_percentage = Column(Numeric(5, 2), default=15.0, nullable=False) # e.g. 15% por defecto
+    unit_price_usd = Column(Numeric(18, 4), default=0.0, nullable=False)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    project = relationship("QuoteProject", back_populates="items")
+
+class B2BImport(Base):
+    __tablename__ = 'b2b_imports'
+    import_id = Column(Integer, primary_key=True, index=True)
+    vendor_id = Column(Integer, ForeignKey('vendors.vendor_id'), nullable=False)
+    file_name = Column(String(255), nullable=False)
+    file_size = Column(Integer, nullable=True)
+    total_rows = Column(Integer, default=0)
+    matched_products = Column(Integer, default=0)
+    created_products = Column(Integer, default=0)
+    status = Column(String(50), default="COMPLETED")
+    imported_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    raw_metadata = Column(JSONB, nullable=True)
+

@@ -11,3 +11,5 @@ aiolimiter
 pytest
 pytest-asyncio
 httpx
+python-multipart
+openpyxl

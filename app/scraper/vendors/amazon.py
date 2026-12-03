@@ -111,13 +111,20 @@ class AmazonScraper(BaseScraperStrategy):
                     if rating_match:
                         rating = float(rating_match.group(1))
                         
+                # Imagen del producto
+                img_tag = item.select_one("img.s-image") or item.select_one("img")
+                image_url = None
+                if img_tag:
+                    image_url = img_tag.get("src") or img_tag.get("data-image-source-density")
+                        
                 results.append({
                     "name": title,
                     "url": direct_url,
                     "price_original": price,
                     "currency_code": currency_code,
                     "stock_status": "IN_STOCK",
-                    "rating": rating
+                    "rating": rating,
+                    "image_url": image_url
                 })
             except Exception:
                 continue

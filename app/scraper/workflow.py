@@ -115,7 +115,8 @@ async def scrape_search_task(product_id: int, product_name: str, model_number: s
                             raw_data={
                                 "url": direct_url,
                                 "name": offer.get("name"),
-                                "rating": offer.get("rating")
+                                "rating": offer.get("rating"),
+                                "image_url": offer.get("image_url")
                             }
                         )
                         session.add(new_log)
