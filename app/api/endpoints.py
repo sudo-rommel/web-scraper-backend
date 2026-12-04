@@ -462,3 +462,28 @@ async def get_b2b_imports_history(limit: int = 50, db: AsyncSession = Depends(ge
     Retorna el registro histórico de archivos de listas mayoristas cargados.
     """
     return await get_b2b_history(db, limit=limit)
+
+@router.get("/b2b/imports/{import_id}/download", summary="Descargar el archivo Excel/CSV original de una importación B2B")
+async def download_b2b_import_file(import_id: int, db: AsyncSession = Depends(get_db)):
+    """
+    Devuelve el archivo original (.xlsx o .csv) guardado en el servidor para la importación indicada.
+    """
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    from app.models.models import B2BImport
+
+    res = await db.execute(select(B2BImport).where(B2BImport.import_id == import_id))
+    imp = res.scalars().first()
+    if not imp:
+        raise HTTPException(status_code=404, detail="Registro de importación B2B no encontrado.")
+
+    meta = imp.raw_metadata if isinstance(imp.raw_metadata, dict) else {}
+    file_path_str = meta.get("file_path")
+    if not file_path_str or not Path(file_path_str).is_file():
+        raise HTTPException(status_code=404, detail="El archivo original no está disponible en el servidor (carga previa sin respaldo físico).")
+
+    return FileResponse(
+        path=file_path_str,
+        filename=imp.file_name,
+        media_type="application/octet-stream"
+    )

@@ -1,5 +1,5 @@
 import enum
-from sqlalchemy import Column, Integer, String, Text, Boolean, Numeric, ForeignKey, DateTime, Enum, SmallInteger, BigInteger
+from sqlalchemy import Column, Integer, String, Text, Boolean, Numeric, ForeignKey, DateTime, Enum, SmallInteger, BigInteger, Index
 from sqlalchemy.orm import relationship
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
@@ -143,4 +143,68 @@ class B2BImport(Base):
     status = Column(String(50), default="COMPLETED")
     imported_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     raw_metadata = Column(JSONB, nullable=True)
+
+
+class AlertConditionType(str, enum.Enum):
+    PRICE_BELOW = "PRICE_BELOW"
+    PRICE_ABOVE = "PRICE_ABOVE"
+    PRICE_DROP_PCT = "PRICE_DROP_PCT"
+    STOCK_RECOVERY = "STOCK_RECOVERY"
+
+
+class AlertRule(Base):
+    __tablename__ = "alert_rules"
+    rule_id = Column(Integer, primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.product_id", ondelete="CASCADE"), nullable=False, index=True)
+    vendor_id = Column(Integer, ForeignKey("vendors.vendor_id", ondelete="SET NULL"), nullable=True)
+    condition_type = Column(String(30), nullable=False, default=AlertConditionType.PRICE_BELOW.value)
+    threshold_value = Column(Numeric(18, 4), nullable=False, default=0)
+    is_percentage = Column(Boolean, nullable=False, default=False)
+    notify_in_app = Column(Boolean, nullable=False, default=True)
+    notify_email = Column(Boolean, nullable=False, default=False)
+    notify_telegram = Column(Boolean, nullable=False, default=False)
+    recipient_email = Column(String(255), nullable=True)
+    telegram_chat_id = Column(String(100), nullable=True)
+    email_frequency = Column(String(20), nullable=False, default="IMMEDIATE")
+    is_active = Column(Boolean, nullable=False, default=True)
+    snoozed_until = Column(DateTime(timezone=True), nullable=True)
+    snooze_indefinite = Column(Boolean, nullable=False, default=False)
+    last_triggered_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    product = relationship("Product", lazy="joined")
+    vendor = relationship("Vendor", lazy="joined")
+
+
+class AlertEvent(Base):
+    __tablename__ = "alert_events"
+    __table_args__ = (Index("idx_alert_events_triggered_at", "triggered_at"),)
+    event_id = Column(Integer, primary_key=True, index=True)
+    rule_id = Column(Integer, ForeignKey("alert_rules.rule_id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.product_id", ondelete="CASCADE"), nullable=False)
+    vendor_id = Column(Integer, ForeignKey("vendors.vendor_id", ondelete="SET NULL"), nullable=True)
+    log_id = Column(BigInteger, ForeignKey("scraping_logs.log_id", ondelete="SET NULL"), nullable=True)
+    previous_price_usd = Column(Numeric(18, 4), nullable=True)
+    detected_price_usd = Column(Numeric(18, 4), nullable=False)
+    savings_pct = Column(Numeric(8, 2), nullable=True)
+    message = Column(Text, nullable=False)
+    product_url = Column(String(2048), nullable=True)
+    is_read = Column(Boolean, nullable=False, default=False)
+    triggered_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    product = relationship("Product", lazy="joined")
+    vendor = relationship("Vendor", lazy="joined")
+
+
+class AlertLog(Base):
+    __tablename__ = "alert_logs"
+    __table_args__ = (Index("idx_alert_logs_sent_at", "sent_at"),)
+    alert_log_id = Column(Integer, primary_key=True, index=True)
+    event_id = Column(Integer, ForeignKey("alert_events.event_id", ondelete="CASCADE"), nullable=False, index=True)
+    channel = Column(String(20), nullable=False)  # IN_APP, EMAIL, TELEGRAM
+    recipient = Column(String(255), nullable=True)
+    payload = Column(JSONB, nullable=True)
+    delivery_status = Column(String(30), nullable=False, default="SENT")
+    error_detail = Column(Text, nullable=True)
+    sent_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 

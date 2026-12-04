@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.scraper.workflow import start_scheduler
 from app.api.endpoints import router as api_router
 from app.api.quotes import router as quotes_router
+from app.api.alert_routes import alert_router
 
 app = FastAPI(
     title="web-scraper-cirion API",
@@ -21,6 +22,7 @@ app.add_middleware(
 # Conectando las rutas creadas
 app.include_router(api_router, prefix="/api")
 app.include_router(quotes_router, prefix="/api")
+app.include_router(alert_router, prefix="/api")
 
 @app.on_event("startup")
 async def startup_event():

@@ -1,6 +1,9 @@
 import io
+import os
+import re
 import csv
 import logging
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple, Any
 import openpyxl
@@ -111,39 +114,58 @@ def read_tabular_rows(file_bytes: bytes, filename: str, max_rows: Optional[int] 
 
     elif lower_name.endswith((".xlsx", ".xlsm", ".xltx")):
         wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
-        sheet = wb.active
         
-        headers = []
-        rows = []
-        
-        # Buscar la primera fila que no esté vacía como encabezado
-        header_row_idx = None
-        for row_idx, row_values in enumerate(sheet.iter_rows(values_only=True), start=1):
-            valid_cells = [str(c).strip() for c in row_values if c is not None and str(c).strip()]
-            if len(valid_cells) >= 2:
-                headers = [str(c).strip() if c is not None else f"Col_{i+1}" for i, c in enumerate(row_values)]
-                header_row_idx = row_idx
-                break
-            if row_idx > 20: # Limitar búsqueda de encabezado
-                break
-                
-        if not header_row_idx:
+        best_sheet = wb.active
+        best_header_row_idx = None
+        best_headers: List[str] = []
+        best_score = -1
+
+        # Evaluar todas las hojas para encontrar la tabla real de productos/precios
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            for row_idx, row_values in enumerate(ws.iter_rows(max_row=25, values_only=True), start=1):
+                valid_cells = [str(c).strip() for c in row_values if c is not None and str(c).strip()]
+                if len(valid_cells) < 2:
+                    continue
+                candidate_headers = [
+                    str(c).strip() if (c is not None and str(c).strip()) else f"Col_{i+1}"
+                    for i, c in enumerate(row_values)
+                ]
+                sug = suggest_column_mapping(candidate_headers)
+                score = sum(1 for v in sug.values() if v is not None)
+                # Priorizar fuertemente hojas que tengan Precio + (Part Number o Nombre)
+                if sug.get("price_col"):
+                    score += 3
+                if sug.get("part_number_col"):
+                    score += 2
+                if sug.get("name_col"):
+                    score += 2
+
+                if score > best_score:
+                    best_score = score
+                    best_sheet = ws
+                    best_header_row_idx = row_idx
+                    best_headers = candidate_headers
+
+        if not best_header_row_idx:
+            wb.close()
             return [], []
 
-        for row_idx, row_values in enumerate(sheet.iter_rows(min_row=header_row_idx + 1, values_only=True), start=1):
-            if max_rows and row_idx > max_rows:
+        rows = []
+        for row_idx, row_values in enumerate(best_sheet.iter_rows(min_row=best_header_row_idx + 1, values_only=True), start=1):
+            if max_rows and len(rows) >= max_rows:
                 break
             if not any(row_values):
                 continue
             row_dict = {}
-            for col_idx, h in enumerate(headers):
+            for col_idx, h in enumerate(best_headers):
                 val = row_values[col_idx] if col_idx < len(row_values) else None
                 row_dict[h] = str(val).strip() if val is not None else ""
             if any(row_dict.values()):
                 rows.append(row_dict)
                 
         wb.close()
-        return headers, rows
+        return best_headers, rows
 
     else:
         raise ValueError(f"Formato no soportado para '{filename}'. Debe ser archivo .xlsx o .csv.")
@@ -424,7 +446,16 @@ async def execute_b2b_import(
         )
         db.add(log_entry)
 
-    # 4. Registrar en historial de auditoría B2B
+    # 4. Guardar archivo físico en uploads/b2b/ para respaldo y descarga
+    upload_dir = Path("uploads") / "b2b"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", os.path.basename(filename))
+    ts_prefix = now_utc.strftime("%Y%m%d_%H%M%S")
+    stored_filename = f"{ts_prefix}_{vendor_id}_{safe_name}"
+    stored_path = upload_dir / stored_filename
+    stored_path.write_bytes(file_bytes)
+
+    # 5. Registrar en historial de auditoría B2B
     b2b_rec = B2BImport(
         vendor_id=vendor_id,
         file_name=filename,
@@ -437,7 +468,9 @@ async def execute_b2b_import(
         raw_metadata={
             "processed_items": processed_count,
             "mapping": mapping,
-            "vendor_name": vendor.vendor_name
+            "vendor_name": vendor.vendor_name,
+            "file_path": str(stored_path),
+            "stored_filename": stored_filename
         }
     )
     db.add(b2b_rec)
