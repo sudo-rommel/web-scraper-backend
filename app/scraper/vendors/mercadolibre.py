@@ -76,13 +76,22 @@ class MercadoLibreScraper(BaseScraperStrategy):
                 reviews_tag = item.select_one(".ui-search-reviews__rating-number") or item.select_one(".poly-reviews__rating")
                 rating = float(reviews_tag.text) if reviews_tag else 0.0
                 
+                # Imagen del producto
+                img_tag = item.select_one("img.ui-search-result-image__element") or item.select_one(".poly-component__picture img") or item.select_one("img")
+                image_url = None
+                if img_tag:
+                    image_url = img_tag.get("data-src") or img_tag.get("src") or img_tag.get("data-lazy")
+                    if image_url and image_url.startswith("data:"):
+                        image_url = img_tag.get("data-src") or None
+                
                 results.append({
                     "name": name,
                     "url": clean_url,
                     "price_original": price,
                     "currency_code": currency_code,
                     "stock_status": "IN_STOCK",
-                    "rating": rating
+                    "rating": rating,
+                    "image_url": image_url
                 })
             except Exception:
                 continue
